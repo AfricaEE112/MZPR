@@ -1,0 +1,116 @@
+# Release: запускається після злиття Pull Request у main.
+# 1) Збирає та публікує Docker image у GitHub Container Registry (GHCR).
+# 2) Знаходить ключ User Story (SCRUM-xx) у злитому PR і оновлює задачу в Jira:
+#    додає коментар з посиланням на PR та образ і переводить у статус Done.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  publish-image:
+    name: Publish Docker image to GHCR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.vars.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image name (lowercase)
+        id: vars
+        run: echo "image=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: |
+            ${{ steps.vars.outputs.image }}:latest
+            ${{ steps.vars.outputs.image }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+  update-jira:
+    name: Update User Story in Jira
+    runs-on: ubuntu-latest
+    needs: publish-image
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+      JIRA_USER_EMAIL: ${{ secrets.JIRA_USER_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      IMAGE: ${{ needs.publish-image.outputs.image }}
+    steps:
+      - name: Find merged PR and Jira key
+        id: pr
+        run: |
+          pr=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[0]')
+          if [ -z "$pr" ] || [ "$pr" = "null" ]; then
+            echo "Коміт не пов'язаний з Pull Request — Jira не оновлюємо."; exit 0
+          fi
+          number=$(jq -r '.number' <<<"$pr")
+          url=$(jq -r '.html_url' <<<"$pr")
+          text=$(jq -r '[.title, .head.ref, (.body // "")] | join(" ")' <<<"$pr")
+          key=$(grep -oE 'SCRUM-[0-9]+' <<<"$text" | head -n1 || true)
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "PR #$number, Jira key: ${key:-не знайдено}"
+
+      - name: Comment and transition issue
+        if: steps.pr.outputs.key != ''
+        env:
+          KEY: ${{ steps.pr.outputs.key }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          auth="${JIRA_USER_EMAIL}:${JIRA_API_TOKEN}"
+          api="${JIRA_BASE_URL%/}/rest/api/3/issue/${KEY}"
+
+          # 1) Коментар з посиланнями на PR та опублікований образ
+          body=$(jq -n --arg pr "$PR_URL" --arg n "$PR_NUMBER" --arg img "${IMAGE}:sha-${GITHUB_SHA}" '{
+            body: {type: "doc", version: 1, content: [
+              {type: "paragraph", content: [
+                {type: "text", text: "✅ Pull Request #\($n) злито в main: "},
+                {type: "text", text: $pr, marks: [{type: "link", attrs: {href: $pr}}]}
+              ]},
+              {type: "paragraph", content: [
+                {type: "text", text: "🐳 Docker image опубліковано в GHCR: "},
+                {type: "text", text: $img, marks: [{type: "code"}]}
+              ]}
+            ]}}')
+          curl -sSf -u "$auth" -H "Content-Type: application/json" -X POST "$api/comment" -d "$body" > /dev/null
+          echo "Коментар додано до $KEY"
+
+          # 2) Перехід у Done (якщо такий перехід доступний)
+          tid=$(curl -sSf -u "$auth" "$api/transitions" | jq -r '.transitions[] | select(.to.statusCategory.key == "done") | .id' | head -n1)
+          if [ -n "$tid" ]; then
+            curl -sSf -u "$auth" -H "Content-Type: application/json" -X POST "$api/transitions" -d "{\"transition\":{\"id\":\"$tid\"}}"
+            echo "$KEY переведено в Done"
+          else
+            echo "Перехід у Done недоступний — статус не змінено"
+          fi
