@@ -1,0 +1,53 @@
+# CI: запускається на кожне створення/оновлення Pull Request у main.
+# Збирає .NET-проєкт, запускає тести та перевіряє, що Docker image збирається.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Test (.NET 8)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore SportsCenter.sln
+
+      - name: Build
+        run: dotnet build SportsCenter.sln --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test SportsCenter.sln --configuration Release --no-build --logger "trx;LogFileName=test-results.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: "**/TestResults/*.trx"
+
+  docker-build:
+    name: Docker image build
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image (without push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          tags: sportscenter-api:pr-${{ github.event.pull_request.number || 'manual' }}
