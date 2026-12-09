@@ -66,9 +66,15 @@ public class ScheduleControllerTests
         var sessions = Assert.IsAssignableFrom<IEnumerable<object>>(okResult.Value);
         var orderedSessions = sessions.ToArray();
         Assert.Equal(2, orderedSessions.Length);
+        Assert.True(ReadProperty<int>(orderedSessions[0], "Id") > 0);
+        Assert.Equal(Day, ReadProperty<DateTime>(orderedSessions[0], "Date"));
         Assert.Equal(new TimeSpan(9, 0, 0), ReadProperty<TimeSpan>(orderedSessions[0], "Time"));
         Assert.Equal(new TimeSpan(11, 0, 0), ReadProperty<TimeSpan>(orderedSessions[1], "Time"));
         Assert.Equal("Yoga", ReadProperty<string>(orderedSessions[0], "ActivityTypeName"));
+        Assert.Equal("Олег", ReadProperty<string>(orderedSessions[0], "TrainerName"));
+        Assert.Equal("Зал 1", ReadProperty<string>(orderedSessions[0], "Room"));
+        Assert.Equal(10, ReadProperty<int>(orderedSessions[0], "Capacity"));
+        Assert.Equal(SessionStatus.Scheduled, ReadProperty<string>(orderedSessions[0], "Status"));
         Assert.Equal(2, ReadProperty<int>(orderedSessions[0], "RegisteredCount"));
         Assert.Equal(8, ReadProperty<int>(orderedSessions[0], "FreeSpots"));
     }
@@ -95,6 +101,7 @@ public class ScheduleControllerTests
         var okResult = Assert.IsType<OkObjectResult>(result);
         var scheduleItems = Assert.IsAssignableFrom<IEnumerable<object>>(okResult.Value);
         var item = Assert.Single(scheduleItems);
+        Assert.Equal(SessionStatus.Cancelled, ReadProperty<string>(item, "Status"));
         Assert.Equal(1, ReadProperty<int>(item, "RegisteredCount"));
         Assert.Equal(0, ReadProperty<int>(item, "FreeSpots"));
     }
