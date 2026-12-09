@@ -79,6 +79,31 @@ public class ScheduleControllerTests
         Assert.Equal(8, ReadProperty<int>(orderedSessions[0], "FreeSpots"));
     }
 
+    /// <summary>Перевіряє, що заняття з Date, яке містить час, повертається для відповідного календарного дня.</summary>
+    [Fact]
+    public async Task GetByDate_ReturnsSession_WhenSessionDateContainsTimeComponent()
+    {
+        await using var context = await CreateContextAsync();
+        context.ClassSessions.Add(new ClassSession
+        {
+            Date = new DateTime(2026, 12, 1, 10, 0, 0),
+            Time = new TimeSpan(10, 0, 0),
+            ActivityTypeId = 1,
+            Room = "Зал 1",
+            TrainerName = "Олег",
+            Capacity = 10
+        });
+        await context.SaveChangesAsync();
+        var controller = new ScheduleController(context);
+
+        var result = await controller.GetByDate(Day);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var scheduleItems = Assert.IsAssignableFrom<IEnumerable<object>>(okResult.Value);
+        var item = Assert.Single(scheduleItems);
+        Assert.Equal(new DateTime(2026, 12, 1, 10, 0, 0), ReadProperty<DateTime>(item, "Date"));
+    }
+
     /// <summary>Перевіряє, що скасоване заняття не має вільних місць у відповіді розкладу.</summary>
     [Fact]
     public async Task GetByDate_ReturnsZeroFreeSpots_WhenSessionIsCancelled()

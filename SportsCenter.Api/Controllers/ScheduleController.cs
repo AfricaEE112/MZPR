@@ -32,8 +32,11 @@ public class ScheduleController : ControllerBase
             return BadRequest("Параметр date є обов’язковим.");
         }
 
+        var dayStart = date.Value.Date;
+        var nextDayStart = dayStart.AddDays(1);
+
         var sessions = await _context.ClassSessions
-            .Where(session => session.Date == date.Value.Date)
+            .Where(session => session.Date >= dayStart && session.Date < nextDayStart)
             .OrderBy(session => session.Time)
             .Select(session => new ScheduleItemDto
             {
