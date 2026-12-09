@@ -106,15 +106,22 @@ jobs:
           curl -sSf -u "$auth" -H "Content-Type: application/json" -X POST "$api/comment" -d "$body" > /dev/null
           echo "Коментар додано до $KEY"
 
-          # 2) Перехід у Done. Якщо прямого переходу немає (напр. To Do → Done заборонено),
-          #    проходимо через проміжний статус (In Progress), максимум 3 кроки.
-          for step in 1 2 3; do
-            cat=$(curl -sSf -u "$auth" "$api?fields=status" | jq -r '.fields.status.statusCategory.key')
-            if [ "$cat" = "done" ]; then echo "$KEY уже в статусі Done"; break; fi
+          # 2) Перехід у Done. Workflow проєкту: To Do → In Progress → Code Review → Verification → Done,
+          #    тому, якщо прямого переходу в Done немає, рухаємось уперед: обираємо найдальший ще не відвіданий
+          #    проміжний статус (не повертаємось назад). Максимум 6 кроків.
+          visited=""
+          for step in 1 2 3 4 5 6; do
+            status=$(curl -sSf -u "$auth" "$api?fields=status" | jq -c '.fields.status | {name, cat: .statusCategory.key}')
+            if [ "$(jq -r .cat <<<"$status")" = "done" ]; then echo "$KEY у статусі Done"; break; fi
+            visited="$visited|$(jq -r .name <<<"$status")|"
             transitions=$(curl -sSf -u "$auth" "$api/transitions")
             tid=$(jq -r '[.transitions[] | select(.to.statusCategory.key == "done")][0].id // empty' <<<"$transitions")
-            [ -z "$tid" ] && tid=$(jq -r '[.transitions[] | select(.to.statusCategory.key == "indeterminate")][0].id // empty' <<<"$transitions")
-            if [ -z "$tid" ]; then echo "Немає доступного переходу — статус не змінено"; break; fi
+            [ -z "$tid" ] && tid=$(jq -r --arg v "$visited" '
+                def rank: {"In Progress": 1, "Code Review": 2, "Verification": 3}[.] // 0;
+                [.transitions[] | select(.to.statusCategory.key == "indeterminate")
+                  | select(.to.name as $n | ($v | contains("|" + $n + "|")) | not)]
+                | sort_by(.to.name | rank) | last | .id // empty' <<<"$transitions")
+            if [ -z "$tid" ]; then echo "Немає переходу вперед — статус не змінено"; break; fi
             name=$(jq -r --arg id "$tid" '.transitions[] | select(.id == $id) | .to.name' <<<"$transitions")
             curl -sSf -u "$auth" -H "Content-Type: application/json" -X POST "$api/transitions" -d "{\"transition\":{\"id\":\"$tid\"}}"
             echo "$KEY → $name"
