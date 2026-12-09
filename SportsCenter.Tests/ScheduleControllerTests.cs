@@ -99,6 +99,30 @@ public class ScheduleControllerTests
         Assert.Equal(0, ReadProperty<int>(item, "FreeSpots"));
     }
 
+    /// <summary>Перевіряє, що кількість вільних місць не стає від'ємною.</summary>
+    [Fact]
+    public async Task GetByDate_ClampsFreeSpotsToZero_WhenRegistrationsExceedCapacity()
+    {
+        await using var context = await CreateContextAsync();
+        var session = Session(10, 0, "Зал 1", "Олег");
+        session.Capacity = 1;
+        context.ClassSessions.Add(session);
+        await context.SaveChangesAsync();
+        context.Registrations.AddRange(
+            new Registration { ClassSessionId = session.Id, VisitorName = "A" },
+            new Registration { ClassSessionId = session.Id, VisitorName = "B" });
+        await context.SaveChangesAsync();
+        var controller = new ScheduleController(context);
+
+        var result = await controller.GetByDate(Day);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var scheduleItems = Assert.IsAssignableFrom<IEnumerable<object>>(okResult.Value);
+        var item = Assert.Single(scheduleItems);
+        Assert.Equal(2, ReadProperty<int>(item, "RegisteredCount"));
+        Assert.Equal(0, ReadProperty<int>(item, "FreeSpots"));
+    }
+
     /// <summary>Перевіряє, що для дати без занять повертається порожній список.</summary>
     [Fact]
     public async Task GetByDate_ReturnsEmptyList_WhenNoSessionsExistOnDate()

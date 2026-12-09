@@ -21,24 +21,36 @@ public class ScheduleController : ControllerBase
 
     /// <summary>Повертає заняття розкладу за вказаною датою у хронологічному порядку.</summary>
     /// <param name="date">Дата, для якої потрібно переглянути розклад.</param>
-    /// <returns>Список занять із назвою виду заняття; якщо занять немає, повертається порожній список.</returns>
+    /// <returns>Список занять із кількістю реєстрацій і вільних місць; якщо занять немає, повертається порожній список.</returns>
     /// <response code="200">Розклад за датою успішно повернуто.</response>
+    /// <response code="400">Параметр date не вказано.</response>
     [HttpGet]
-    public async Task<IActionResult> GetByDate([FromQuery] DateTime date)
+    public async Task<IActionResult> GetByDate([FromQuery] DateTime? date)
     {
+        if (date is null)
+        {
+            return BadRequest("Параметр date є обов’язковим.");
+        }
+
         var sessions = await _context.ClassSessions
-            .Where(session => session.Date == date.Date)
+            .Where(session => session.Date == date.Value.Date)
             .OrderBy(session => session.Time)
-            .Select(session => new
+            .Select(session => new ScheduleItemDto
             {
-                session.Id,
-                session.Date,
-                session.Time,
+                Id = session.Id,
+                Date = session.Date,
+                Time = session.Time,
                 ActivityTypeName = session.ActivityType!.Name,
-                session.TrainerName,
-                session.Room,
-                session.Capacity,
-                session.Status
+                TrainerName = session.TrainerName,
+                Room = session.Room,
+                Capacity = session.Capacity,
+                Status = session.Status,
+                RegisteredCount = session.Registrations.Count(),
+                FreeSpots = session.Status == SessionStatus.Cancelled
+                    ? 0
+                    : session.Capacity > session.Registrations.Count()
+                        ? session.Capacity - session.Registrations.Count()
+                        : 0
             })
             .ToListAsync();
 
