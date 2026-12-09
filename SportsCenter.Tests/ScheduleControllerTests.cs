@@ -54,6 +54,10 @@ public class ScheduleControllerTests
                 Capacity = 10
             });
         await context.SaveChangesAsync();
+        context.Registrations.AddRange(
+            new Registration { ClassSessionId = context.ClassSessions.Local.First(session => session.Time.Hours == 9).Id, VisitorName = "A" },
+            new Registration { ClassSessionId = context.ClassSessions.Local.First(session => session.Time.Hours == 9).Id, VisitorName = "B" });
+        await context.SaveChangesAsync();
         var controller = new ScheduleController(context);
 
         var result = await controller.GetByDate(Day);
@@ -65,6 +69,34 @@ public class ScheduleControllerTests
         Assert.Equal(new TimeSpan(9, 0, 0), ReadProperty<TimeSpan>(orderedSessions[0], "Time"));
         Assert.Equal(new TimeSpan(11, 0, 0), ReadProperty<TimeSpan>(orderedSessions[1], "Time"));
         Assert.Equal("Yoga", ReadProperty<string>(orderedSessions[0], "ActivityTypeName"));
+        Assert.Equal(2, ReadProperty<int>(orderedSessions[0], "RegisteredCount"));
+        Assert.Equal(8, ReadProperty<int>(orderedSessions[0], "FreeSpots"));
+    }
+
+    /// <summary>Перевіряє, що скасоване заняття не має вільних місць у відповіді розкладу.</summary>
+    [Fact]
+    public async Task GetByDate_ReturnsZeroFreeSpots_WhenSessionIsCancelled()
+    {
+        await using var context = await CreateContextAsync();
+        var session = Session(10, 0, "Зал 1", "Олег");
+        session.Status = SessionStatus.Cancelled;
+        context.ClassSessions.Add(session);
+        await context.SaveChangesAsync();
+        context.Registrations.Add(new Registration
+        {
+            ClassSessionId = session.Id,
+            VisitorName = "A"
+        });
+        await context.SaveChangesAsync();
+        var controller = new ScheduleController(context);
+
+        var result = await controller.GetByDate(Day);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var scheduleItems = Assert.IsAssignableFrom<IEnumerable<object>>(okResult.Value);
+        var item = Assert.Single(scheduleItems);
+        Assert.Equal(1, ReadProperty<int>(item, "RegisteredCount"));
+        Assert.Equal(0, ReadProperty<int>(item, "FreeSpots"));
     }
 
     /// <summary>Перевіряє, що для дати без занять повертається порожній список.</summary>
@@ -79,6 +111,19 @@ public class ScheduleControllerTests
         var okResult = Assert.IsType<OkObjectResult>(result);
         var sessions = Assert.IsAssignableFrom<IEnumerable<object>>(okResult.Value);
         Assert.Empty(sessions);
+    }
+
+    /// <summary>Перевіряє, що відсутня дата повертає помилку запиту українською мовою.</summary>
+    [Fact]
+    public async Task GetByDate_ReturnsBadRequest_WhenDateIsMissing()
+    {
+        await using var context = await CreateContextAsync();
+        var controller = new ScheduleController(context);
+
+        var result = await controller.GetByDate(null);
+
+        var badRequestResult = Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal("Параметр date є обов’язковим.", badRequestResult.Value);
     }
 
     /// <summary>Перевіряє, що заняття не додається до зайнятої аудиторії.</summary>
