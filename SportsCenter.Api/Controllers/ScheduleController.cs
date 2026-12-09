@@ -33,6 +33,11 @@ public class ScheduleController : ControllerBase
         }
 
         var dayStart = date.Value.Date;
+        if (dayStart == DateTime.MaxValue.Date)
+        {
+            return BadRequest("Дата 9999-12-31 не підтримується для перегляду розкладу.");
+        }
+
         var nextDayStart = dayStart.AddDays(1);
 
         var sessions = await _context.ClassSessions

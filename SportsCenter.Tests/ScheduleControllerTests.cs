@@ -182,6 +182,19 @@ public class ScheduleControllerTests
         Assert.Equal("Параметр date є обов’язковим.", badRequestResult.Value);
     }
 
+    /// <summary>Перевіряє, що максимальна дата повертає помилку запиту українською мовою.</summary>
+    [Fact]
+    public async Task GetByDate_ReturnsBadRequest_WhenDateIsMaxValue()
+    {
+        await using var context = await CreateContextAsync();
+        var controller = new ScheduleController(context);
+
+        var result = await controller.GetByDate(new DateTime(9999, 12, 31));
+
+        var badRequestResult = Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal("Дата 9999-12-31 не підтримується для перегляду розкладу.", badRequestResult.Value);
+    }
+
     /// <summary>Перевіряє, що заняття не додається до зайнятої аудиторії.</summary>
     [Fact]
     public async Task Post_ReturnsBadRequest_WhenRoomIsOccupied()
