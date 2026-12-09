@@ -106,11 +106,16 @@ jobs:
           curl -sSf -u "$auth" -H "Content-Type: application/json" -X POST "$api/comment" -d "$body" > /dev/null
           echo "Коментар додано до $KEY"
 
-          # 2) Перехід у Done (якщо такий перехід доступний)
-          tid=$(curl -sSf -u "$auth" "$api/transitions" | jq -r '.transitions[] | select(.to.statusCategory.key == "done") | .id' | head -n1)
-          if [ -n "$tid" ]; then
+          # 2) Перехід у Done. Якщо прямого переходу немає (напр. To Do → Done заборонено),
+          #    проходимо через проміжний статус (In Progress), максимум 3 кроки.
+          for step in 1 2 3; do
+            cat=$(curl -sSf -u "$auth" "$api?fields=status" | jq -r '.fields.status.statusCategory.key')
+            if [ "$cat" = "done" ]; then echo "$KEY уже в статусі Done"; break; fi
+            transitions=$(curl -sSf -u "$auth" "$api/transitions")
+            tid=$(jq -r '[.transitions[] | select(.to.statusCategory.key == "done")][0].id // empty' <<<"$transitions")
+            [ -z "$tid" ] && tid=$(jq -r '[.transitions[] | select(.to.statusCategory.key == "indeterminate")][0].id // empty' <<<"$transitions")
+            if [ -z "$tid" ]; then echo "Немає доступного переходу — статус не змінено"; break; fi
+            name=$(jq -r --arg id "$tid" '.transitions[] | select(.id == $id) | .to.name' <<<"$transitions")
             curl -sSf -u "$auth" -H "Content-Type: application/json" -X POST "$api/transitions" -d "{\"transition\":{\"id\":\"$tid\"}}"
-            echo "$KEY переведено в Done"
-          else
-            echo "Перехід у Done недоступний — статус не змінено"
-          fi
+            echo "$KEY → $name"
+          done
