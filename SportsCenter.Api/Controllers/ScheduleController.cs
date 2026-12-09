@@ -23,7 +23,7 @@ public class ScheduleController : ControllerBase
     /// <param name="date">Дата, для якої потрібно переглянути розклад.</param>
     /// <returns>Список занять із кількістю реєстрацій і вільних місць; якщо занять немає, повертається порожній список.</returns>
     /// <response code="200">Розклад за датою успішно повернуто.</response>
-    /// <response code="400">Параметр date не вказано.</response>
+    /// <response code="400">Параметр date не вказано або дата не підтримується.</response>
     [HttpGet]
     public async Task<IActionResult> GetByDate([FromQuery] DateTime? date)
     {
