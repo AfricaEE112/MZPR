@@ -19,6 +19,52 @@ public class ScheduleController : ControllerBase
         _context = context;
     }
 
+    /// <summary>Повертає заняття розкладу за вказаною датою у хронологічному порядку.</summary>
+    /// <param name="date">Дата, для якої потрібно переглянути розклад.</param>
+    /// <returns>Список занять із кількістю реєстрацій і вільних місць; якщо занять немає, повертається порожній список.</returns>
+    /// <response code="200">Розклад за датою успішно повернуто.</response>
+    /// <response code="400">Параметр date не вказано або дата не підтримується.</response>
+    [HttpGet]
+    public async Task<IActionResult> GetByDate([FromQuery] DateTime? date)
+    {
+        if (date is null)
+        {
+            return BadRequest("Параметр date є обов’язковим.");
+        }
+
+        var dayStart = date.Value.Date;
+        if (dayStart == DateTime.MaxValue.Date)
+        {
+            return BadRequest("Дата 9999-12-31 не підтримується для перегляду розкладу.");
+        }
+
+        var nextDayStart = dayStart.AddDays(1);
+
+        var sessions = await _context.ClassSessions
+            .Where(session => session.Date >= dayStart && session.Date < nextDayStart)
+            .OrderBy(session => session.Time)
+            .Select(session => new ScheduleItemDto
+            {
+                Id = session.Id,
+                Date = session.Date,
+                Time = session.Time,
+                ActivityTypeName = session.ActivityType!.Name,
+                TrainerName = session.TrainerName,
+                Room = session.Room,
+                Capacity = session.Capacity,
+                Status = session.Status,
+                RegisteredCount = session.Registrations.Count(),
+                FreeSpots = session.Status == SessionStatus.Cancelled
+                    ? 0
+                    : session.Capacity > session.Registrations.Count()
+                        ? session.Capacity - session.Registrations.Count()
+                        : 0
+            })
+            .ToListAsync();
+
+        return Ok(sessions);
+    }
+
     /// <summary>Створює заняття, якщо аудиторія та тренер вільні протягом усього часу заняття.</summary>
     /// <param name="session">Дані заняття, яке потрібно додати до розкладу.</param>
     /// <returns>Створене заняття або повідомлення про причину відмови.</returns>
