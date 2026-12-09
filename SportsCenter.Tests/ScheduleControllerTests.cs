@@ -36,6 +36,51 @@ public class ScheduleControllerTests
         Capacity = 10
     };
 
+    /// <summary>Перевіряє, що розклад повертає лише заняття за датою у хронологічному порядку.</summary>
+    [Fact]
+    public async Task GetByDate_ReturnsSessionsForDateOrderedByTime()
+    {
+        await using var context = await CreateContextAsync();
+        context.ClassSessions.AddRange(
+            Session(11, 0, "Зал 2", "Іван"),
+            Session(9, 0, "Зал 1", "Олег"),
+            new ClassSession
+            {
+                Date = Day.AddDays(1),
+                Time = new TimeSpan(10, 0, 0),
+                ActivityTypeId = 1,
+                Room = "Зал 3",
+                TrainerName = "Марія",
+                Capacity = 10
+            });
+        await context.SaveChangesAsync();
+        var controller = new ScheduleController(context);
+
+        var result = await controller.GetByDate(Day);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var sessions = Assert.IsAssignableFrom<IEnumerable<object>>(okResult.Value);
+        var orderedSessions = sessions.ToArray();
+        Assert.Equal(2, orderedSessions.Length);
+        Assert.Equal(new TimeSpan(9, 0, 0), ReadProperty<TimeSpan>(orderedSessions[0], "Time"));
+        Assert.Equal(new TimeSpan(11, 0, 0), ReadProperty<TimeSpan>(orderedSessions[1], "Time"));
+        Assert.Equal("Yoga", ReadProperty<string>(orderedSessions[0], "ActivityTypeName"));
+    }
+
+    /// <summary>Перевіряє, що для дати без занять повертається порожній список.</summary>
+    [Fact]
+    public async Task GetByDate_ReturnsEmptyList_WhenNoSessionsExistOnDate()
+    {
+        await using var context = await CreateContextAsync();
+        var controller = new ScheduleController(context);
+
+        var result = await controller.GetByDate(Day);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var sessions = Assert.IsAssignableFrom<IEnumerable<object>>(okResult.Value);
+        Assert.Empty(sessions);
+    }
+
     /// <summary>Перевіряє, що заняття не додається до зайнятої аудиторії.</summary>
     [Fact]
     public async Task Post_ReturnsBadRequest_WhenRoomIsOccupied()
@@ -140,5 +185,12 @@ public class ScheduleControllerTests
         Assert.IsType<CreatedResult>(result);
         var saved = await context.ClassSessions.SingleAsync();
         Assert.Equal(15, saved.Capacity);
+    }
+
+    private static T ReadProperty<T>(object source, string name)
+    {
+        var property = source.GetType().GetProperty(name);
+        Assert.NotNull(property);
+        return Assert.IsType<T>(property!.GetValue(source));
     }
 }
