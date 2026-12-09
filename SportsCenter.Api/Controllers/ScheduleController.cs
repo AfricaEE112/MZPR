@@ -19,6 +19,32 @@ public class ScheduleController : ControllerBase
         _context = context;
     }
 
+    /// <summary>Повертає заняття розкладу за вказаною датою у хронологічному порядку.</summary>
+    /// <param name="date">Дата, для якої потрібно переглянути розклад.</param>
+    /// <returns>Список занять із назвою виду заняття; якщо занять немає, повертається порожній список.</returns>
+    /// <response code="200">Розклад за датою успішно повернуто.</response>
+    [HttpGet]
+    public async Task<IActionResult> GetByDate([FromQuery] DateTime date)
+    {
+        var sessions = await _context.ClassSessions
+            .Where(session => session.Date == date.Date)
+            .OrderBy(session => session.Time)
+            .Select(session => new
+            {
+                session.Id,
+                session.Date,
+                session.Time,
+                ActivityTypeName = session.ActivityType!.Name,
+                session.TrainerName,
+                session.Room,
+                session.Capacity,
+                session.Status
+            })
+            .ToListAsync();
+
+        return Ok(sessions);
+    }
+
     /// <summary>Створює заняття, якщо аудиторія та тренер вільні протягом усього часу заняття.</summary>
     /// <param name="session">Дані заняття, яке потрібно додати до розкладу.</param>
     /// <returns>Створене заняття або повідомлення про причину відмови.</returns>

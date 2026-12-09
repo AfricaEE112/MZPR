@@ -74,6 +74,7 @@ docker-compose.yaml             # api + postgres + pgadmin
 | `POST /api/ActivityTypes` | Створити вид заняття | SCRUM-10 |
 | `PUT /api/ActivityTypes/{id}` | Оновити вид заняття | SCRUM-10 |
 | `DELETE /api/ActivityTypes/{id}` | Видалити вид заняття | SCRUM-10 |
+| `GET /api/Schedule?date=YYYY-MM-DD` | Розклад занять за датою | SCRUM-44 |
 | `POST /api/Schedule` | Додати заняття до розкладу | SCRUM-11 |
 | `POST /api/Registration` | Записати відвідувача на заняття | SCRUM-12 |
 | `GET /api/Registration/{visitorName}` | Записи відвідувача | SCRUM-12 |
